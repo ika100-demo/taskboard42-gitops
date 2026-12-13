@@ -3,62 +3,115 @@ plan_id: 001-persistent-tasks-in-postgres-with-web
 spec: 001-persistent-tasks-in-postgres-with-web
 feature: Persistent tasks in Postgres with a web task board
 gitops_app: ika100-demo/taskboard42-gitops
-status: draft
+status: completed
 repos:
-  - id: taskboard42-gitops
-    shape: gitops-app
-    summary: Postgres database for the API, two API replicas and API wiring of the web site in dev
-    acs: [AC-001.1, AC-001.2, AC-001.3, AC-001.4, AC-001.6, AC-001.7]
-    order: before-merge
-    gitops:
-      - {resource: postgres, type: database}
-      - {uses: postgres, component: taskboard42-api}
-      - {replicas: 2, component: taskboard42-api, instance: dev}
-      - {env: {API_URL: 'http://taskboard42-api'}, component: taskboard42-web}
-    depends_on: []
-    done: false
-  - id: taskboard42-api
-    shape: service-python
-    summary: Persist tasks in Postgres
-    acs: [AC-001.1, AC-001.2, AC-001.6, AC-001.8]
-    criteria:
-      - "Given tasks \"A\" and \"B\" were created through `POST /tasks` against the database named by `DATABASE_URL`, when the service process is stopped and a new one is started against the same database, then `GET /tasks` answers 200 with both tasks with the same `id`, `title` and `due_date` they were created with, in creation order (system AC-001.1) (replaces AC-001.7)"
-      - "Given an empty database without the service's tables, when the service starts, then it creates its schema by itself and `GET /tasks` answers 200 with `[]` and `POST /tasks` with a valid body answers 201, without any manual setup step (system AC-001.1)"
-      - "Given two service instances use the same database, when a task is created through `POST /tasks` on one instance, then `GET /tasks` on the other instance contains it, and tasks created alternately through both instances are listed in the order they were created (system AC-001.2)"
-      - "Given the database is unreachable, when a client sends `POST /tasks` with a valid body or `GET /tasks`, then the response is 503 with the JSON body `{\"detail\": \"storage unavailable\"}` within 5 seconds, no task is created, `GET /ready` answers 503 and `GET /health` still answers 200 (system AC-001.6)"
-      - "Given the database became unreachable after tasks were stored, when it is reachable again, then without restarting the service `GET /ready` answers 200, `POST /tasks` answers 201 and `GET /tasks` returns every task stored before the outage (system AC-001.6)"
-      - "Given the persistent store, when clients call `POST /tasks` and `GET /tasks` without credentials, then request bodies, the response fields `id`, `title`, `due_date`, the statuses 201, 200 and 422 naming `title` or `due_date`, the title rule (1 to 200 characters after trimming, stored trimmed) and the strict `YYYY-MM-DD` due date rule are the same as before, never 401 or 403 (system AC-001.8)"
-    arguments: |
-      Database settings come from DATABASE_URL and PG* (injected by `uses: postgres`); no other configuration.
-      The in-memory TaskStore is replaced, not kept as a fallback. Tasks in memory at the switch are dropped (spec A2).
-    depends_on: []
-    done: false
-  - id: taskboard42-web
-    shape: web-nextjs
-    summary: Task board home page with task list and create form
-    acs: [AC-001.3, AC-001.4, AC-001.5, AC-001.7]
-    criteria:
-      - "Given `GET {API_URL}/tasks` answers 200 with tasks, when a person opens the home page `/`, then the page lists every task in the order the API returned them, each showing its `title` and its `due_date` as `YYYY-MM-DD`, and no date when `due_date` is null; the browser never calls the API directly, the site's server does (system AC-001.3)"
-      - "Given `GET {API_URL}/tasks` answers 200 with `[]`, when a person opens the home page, then the page shows the text \"No tasks yet\" (system AC-001.3)"
-      - "Given the home page is open, when a person enters the title \"Buy milk\" and picks the due date 2027-01-15 in the create form and submits it, then `POST {API_URL}/tasks` is sent with `{\"title\": \"Buy milk\", \"due_date\": \"2027-01-15\"}`, and on 201 the returned task appears at the end of the list without a manual reload and the form is cleared; with the due date left empty the request carries `\"due_date\": null` (system AC-001.4)"
-      - "Given the home page is open, when a person submits a title that is empty, only whitespace, or longer than 200 characters after trimming, then no request is sent, a message next to the title field says what is wrong, the entered values stay in the form and the list is unchanged (system AC-001.5)"
-      - "Given the API answers `POST /tasks` with 422 whose `detail` entry has `loc` ending in `title` or `due_date`, when the form was submitted, then a message is shown next to that field, the entered values stay in the form and the list is unchanged (system AC-001.5)"
-      - "Given `GET {API_URL}/tasks` fails (connection refused, no answer within 5 seconds, 503 or any status the contract does not list), when a person opens the home page, then the page still loads and shows \"Tasks are unavailable right now. Please try again later.\" in place of the list, never a blank page or a raw error (system AC-001.7)"
-      - "Given `POST {API_URL}/tasks` fails (connection refused, no answer within 5 seconds, 503 or any status the contract does not list), when a person submits the create form, then the message \"Tasks are unavailable right now. Please try again later.\" is shown next to the form, the entered values stay in the form and the list is unchanged (system AC-001.7)"
-    arguments: |
-      The API base URL is read from the environment variable API_URL (in the cluster http://taskboard42-api, set by the gitops entry).
-      Calls to the API run on the Next.js server (server component / server action or route handler), since API_URL is an in-cluster address.
-    depends_on: []
-    done: false
+- id: taskboard42-gitops
+  shape: gitops-app
+  summary: Postgres database for the API, two API replicas and API wiring of the web site in dev
+  acs:
+  - AC-001.1
+  - AC-001.2
+  - AC-001.3
+  - AC-001.4
+  - AC-001.6
+  - AC-001.7
+  order: before-merge
+  gitops:
+  - resource: postgres
+    type: database
+  - uses: postgres
+    component: taskboard42-api
+  - replicas: 2
+    component: taskboard42-api
+    instance: dev
+  - env:
+      API_URL: http://taskboard42-api
+    component: taskboard42-web
+  depends_on: []
+  done: true
+- id: taskboard42-api
+  shape: service-python
+  summary: Persist tasks in Postgres
+  acs:
+  - AC-001.1
+  - AC-001.2
+  - AC-001.6
+  - AC-001.8
+  criteria:
+  - Given tasks "A" and "B" were created through `POST /tasks` against the database named by `DATABASE_URL`,
+    when the service process is stopped and a new one is started against the same database, then `GET
+    /tasks` answers 200 with both tasks with the same `id`, `title` and `due_date` they were created with,
+    in creation order (system AC-001.1) (replaces AC-001.7)
+  - Given an empty database without the service's tables, when the service starts, then it creates its
+    schema by itself and `GET /tasks` answers 200 with `[]` and `POST /tasks` with a valid body answers
+    201, without any manual setup step (system AC-001.1)
+  - Given two service instances use the same database, when a task is created through `POST /tasks` on
+    one instance, then `GET /tasks` on the other instance contains it, and tasks created alternately through
+    both instances are listed in the order they were created (system AC-001.2)
+  - 'Given the database is unreachable, when a client sends `POST /tasks` with a valid body or `GET /tasks`,
+    then the response is 503 with the JSON body `{"detail": "storage unavailable"}` within 5 seconds,
+    no task is created, `GET /ready` answers 503 and `GET /health` still answers 200 (system AC-001.6)'
+  - Given the database became unreachable after tasks were stored, when it is reachable again, then without
+    restarting the service `GET /ready` answers 200, `POST /tasks` answers 201 and `GET /tasks` returns
+    every task stored before the outage (system AC-001.6)
+  - Given the persistent store, when clients call `POST /tasks` and `GET /tasks` without credentials,
+    then request bodies, the response fields `id`, `title`, `due_date`, the statuses 201, 200 and 422
+    naming `title` or `due_date`, the title rule (1 to 200 characters after trimming, stored trimmed)
+    and the strict `YYYY-MM-DD` due date rule are the same as before, never 401 or 403 (system AC-001.8)
+  arguments: |
+    Database settings come from DATABASE_URL and PG* (injected by `uses: postgres`); no other configuration.
+    The in-memory TaskStore is replaced, not kept as a fallback. Tasks in memory at the switch are dropped (spec A2).
+  depends_on: []
+  done: true
+- id: taskboard42-web
+  shape: web-nextjs
+  summary: Task board home page with task list and create form
+  acs:
+  - AC-001.3
+  - AC-001.4
+  - AC-001.5
+  - AC-001.7
+  criteria:
+  - Given `GET {API_URL}/tasks` answers 200 with tasks, when a person opens the home page `/`, then the
+    page lists every task in the order the API returned them, each showing its `title` and its `due_date`
+    as `YYYY-MM-DD`, and no date when `due_date` is null; the browser never calls the API directly, the
+    site's server does (system AC-001.3)
+  - Given `GET {API_URL}/tasks` answers 200 with `[]`, when a person opens the home page, then the page
+    shows the text "No tasks yet" (system AC-001.3)
+  - 'Given the home page is open, when a person enters the title "Buy milk" and picks the due date 2027-01-15
+    in the create form and submits it, then `POST {API_URL}/tasks` is sent with `{"title": "Buy milk",
+    "due_date": "2027-01-15"}`, and on 201 the returned task appears at the end of the list without a
+    manual reload and the form is cleared; with the due date left empty the request carries `"due_date":
+    null` (system AC-001.4)'
+  - Given the home page is open, when a person submits a title that is empty, only whitespace, or longer
+    than 200 characters after trimming, then no request is sent, a message next to the title field says
+    what is wrong, the entered values stay in the form and the list is unchanged (system AC-001.5)
+  - Given the API answers `POST /tasks` with 422 whose `detail` entry has `loc` ending in `title` or `due_date`,
+    when the form was submitted, then a message is shown next to that field, the entered values stay in
+    the form and the list is unchanged (system AC-001.5)
+  - Given `GET {API_URL}/tasks` fails (connection refused, no answer within 5 seconds, 503 or any status
+    the contract does not list), when a person opens the home page, then the page still loads and shows
+    "Tasks are unavailable right now. Please try again later." in place of the list, never a blank page
+    or a raw error (system AC-001.7)
+  - Given `POST {API_URL}/tasks` fails (connection refused, no answer within 5 seconds, 503 or any status
+    the contract does not list), when a person submits the create form, then the message "Tasks are unavailable
+    right now. Please try again later." is shown next to the form, the entered values stay in the form
+    and the list is unchanged (system AC-001.7)
+  arguments: |
+    The API base URL is read from the environment variable API_URL (in the cluster http://taskboard42-api, set by the gitops entry).
+    Calls to the API run on the Next.js server (server component / server action or route handler), since API_URL is an in-cluster address.
+  depends_on: []
+  done: true
 gitops_pin:
-  - service: taskboard42-api
-    overlay: dev
-    apply_after: taskboard42-api
-    note: the persistent API replaces the in-memory one in dev as soon as its PR merges; the database exists by then
-  - service: taskboard42-web
-    overlay: dev
-    apply_after: merge_of_all
-    note: the board is pinned once the API it reads is persistent, so the dev smoke checks the whole flow
+- service: taskboard42-api
+  overlay: dev
+  apply_after: taskboard42-api
+  note: the persistent API replaces the in-memory one in dev as soon as its PR merges; the database exists
+    by then
+- service: taskboard42-web
+  overlay: dev
+  apply_after: merge_of_all
+  note: the board is pinned once the API it reads is persistent, so the dev smoke checks the whole flow
 ---
 
 ## taskboard42-gitops — Postgres database for the API, two API replicas and API wiring of the web site in dev
